@@ -182,3 +182,16 @@ test("agendador: trata das análises quando há trabalho, e só nesse caso", asy
   await run();
   assert.equal(tables.job_runs.length, 3, "sem trabalho novo, não corre nem regista nada");
 });
+
+test("sem quota do Gemini, as análises ficam em espera em vez de falhar", async () => {
+  const tables = { companies: [ACME, LUSA], analyses: [], snapshots: [], news: [], requests: [{ id: "r1", user_id: U, company_id: "c2", status: "pending", created_at: "2026-11-17T00:00:00Z" }] };
+  const w = world(tables);
+  let calls = 0;
+  const ask = async () => { calls++; throw Object.assign(new Error("Gemini indisponível (gemini-3.8-flash 429)"), { code: "GEMINI_UNAVAILABLE" }); };
+  const res = await runAnalysis({ userId: U, db: w.db, ask, secUa: "ua", fetchFn: w.fetchFn, pause: async () => {} });
+  assert.equal(calls, 1, "depois da primeira recusa não tenta as restantes");
+  assert.deepEqual(tables.requests.map((r) => [r.id ?? r.company_id, r.status]), [["r1", "pending"]], "o pedido continua pendente e a empresa nova não fica marcada como falhada");
+  assert.equal(res.status, "partial");
+  assert.match(res.message, /0 análises feitas, 2 em fila · Gemini sem quota de momento/);
+  assert.equal((await pendingWork(w.db, U)).length, 2, "na próxima execução volta a tentar as duas");
+});

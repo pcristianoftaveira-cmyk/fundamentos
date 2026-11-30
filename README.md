@@ -103,6 +103,8 @@ As notificações só podem ser ativadas depois deste passo e de as fases 2 a 5 
 
 **Modelo do Gemini:** por omissão, a app tenta vários modelos atuais por ordem (lista `DEFAULT_MODELS` em `jobs/lib/gemini.js`) e fica com o primeiro que responder. Salta logo os que não existem ou não têm quota gratuita na tua conta, e espera um pouco quando um está sobrecarregado. Para escolher tu os modelos: em *Settings → Secrets and variables → Actions → Variables* cria `GEMINI_MODEL`, por exemplo `gemini-3.6-flash,gemini-3.5-flash-lite`. Os modelos com quota gratuita na tua conta aparecem em https://aistudio.google.com/rate-limit.
 
+**Limites do nível gratuito do Gemini** (vistos em novembro de 2026, mudam com frequência; os teus estão em https://aistudio.google.com/rate-limit): cerca de 5 pedidos por minuto e 20 por dia por modelo. Para caber neles, as notícias são filtradas com 10 empresas por pedido e os relatórios agrupam 4 empresas por pedido; com 20 empresas, um dia normal gasta cerca de 4 pedidos e o dia do relatório semanal cerca de 10. Quando a quota de um modelo acaba, a app passa ao seguinte; quando não há quota em nenhum, as análises ficam em espera e são feitas na execução seguinte. A primeira ronda de análises de 20 empresas pode, por isso, levar um ou dois dias.
+
 **Se uma tarefa falhar por completo**, o GitHub envia-te um email e a app mostra "Falhou" no estado de funcionamento.
 
 ### Como as notícias são filtradas

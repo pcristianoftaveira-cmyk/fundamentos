@@ -49,6 +49,10 @@ ${BASE_RULES}
 10. overview: os principais acontecimentos do mês e a evolução operacional e estratégica, em três ou quatro frases.`,
 };
 
+// Várias empresas por pedido, porque o nível gratuito do Gemini tem poucos pedidos por dia.
+const GROUP = 4;
+const GROUP_RULE = `\n\nPodes receber várias empresas no mesmo pedido, cada uma com um identificador ([E1], [E2], …) e com as suas notícias numeradas. Devolve em companies um objeto por empresa, com key igual ao identificador (sem parênteses retos, ex.: "E1"). Trata cada empresa de forma independente e usa em used apenas números de notícias dessa empresa.`;
+
 const SUMMARY_SYSTEM = `Escreves o resumo inicial de um relatório de portefólio para um investidor de longo prazo.
 Recebes as sínteses já escritas para cada empresa com novidades no período.
 
@@ -65,6 +69,10 @@ export const COMPANY_SCHEMA = {
   type: "OBJECT", required: ["overview", "positives", "negatives", "watch", "changes", "state", "state_summary", "strengths", "concerns", "used"],
   properties: { overview: { type: "STRING" }, positives: strings, negatives: strings, watch: strings, changes: strings, state: { type: "STRING", enum: STATES }, state_summary: { type: "STRING" }, strengths: strings, concerns: strings, used: { type: "ARRAY", items: { type: "INTEGER" } } },
 };
+export const GROUP_SCHEMA = {
+  type: "OBJECT", required: ["companies"],
+  properties: { companies: { type: "ARRAY", items: { ...COMPANY_SCHEMA, required: ["key", ...COMPANY_SCHEMA.required], properties: { key: { type: "STRING", description: "identificador da empresa, ex.: E1" }, ...COMPANY_SCHEMA.properties } } } },
+};
 export const SUMMARY_SCHEMA = {
   type: "OBJECT", required: ["text", "highlights", "trends", "attention"],
   properties: { text: { type: "STRING" }, highlights: { type: "ARRAY", items: { type: "OBJECT", required: ["name", "text"], properties: { name: { type: "STRING" }, text: { type: "STRING" } } } }, trends: strings, attention: strings },
@@ -75,11 +83,12 @@ const portrait = (s) => (s
   : "ainda não existe");
 const pct = (v) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v}%`);
 
-export function companyPrompt({ kind, company, period, news, latest, atStart, weeklies }) {
+/** Bloco de uma empresa no pedido à IA. `key` identifica a empresa ([E1], [E2]…) e `offset` continua a numeração das notícias. */
+export function companyPrompt({ kind, company, period, news, latest, atStart, weeklies, key, offset = 0 }) {
   const meta = [company.ticker, company.exchange, company.country, company.sector].filter(Boolean).join(", ");
-  const lines = news.map((n, i) => `[${i + 1}] (${dayIso(n.published_at)}, ${n.source ?? "fonte desconhecida"}, ${KIND_PT[n.kind]}, ${REL_PT[n.relevance]}) ${n.title}${n.summary ? ` — ${n.summary}` : ""}`);
+  const lines = news.map((n, i) => `[${offset + i + 1}] (${dayIso(n.published_at)}, ${n.source ?? "fonte desconhecida"}, ${KIND_PT[n.kind]}, ${REL_PT[n.relevance]}) ${n.title}${n.summary ? ` — ${n.summary}` : ""}`);
   return [
-    `# ${company.name} (${meta})`,
+    `# ${key ? `[${key}] ` : ""}${company.name} (${meta})`,
     `Período: ${period.start} a ${period.end}`,
     kind === "monthly" ? `Retrato no início do mês: ${portrait(atStart)}` : null,
     `Retrato ${kind === "monthly" ? "mais recente" : "anterior"}${latest ? ` (${dayIso(latest.created_at)})` : ""}: ${portrait(latest)}`,
@@ -90,9 +99,11 @@ export function companyPrompt({ kind, company, period, news, latest, atStart, we
 }
 
 /** Aceita a síntese da IA só se estiver bem formada e apoiada em pelo menos uma notícia da lista. */
-export function validCompany(out, newsCount) {
+/** `range`: [primeiro, último] número de notícia desta empresa (ou só a quantidade, se começar em 1). */
+export function validCompany(out, range) {
+  const [lo, hi] = Array.isArray(range) ? range : [1, range];
   const overview = clip(out?.overview, 900);
-  const used = (Array.isArray(out?.used) ? out.used : []).filter((n) => Number.isInteger(n) && n >= 1 && n <= newsCount);
+  const used = (Array.isArray(out?.used) ? out.used : []).filter((n) => Number.isInteger(n) && n >= lo && n <= hi);
   if (!overview || !used.length) return null;
   return {
     overview, positives: list(out.positives), negatives: list(out.negatives), watch: list(out.watch), changes: list(out.changes),
@@ -128,30 +139,36 @@ export async function runReport({ kind, userId, db, ask, tz = "Europe/Lisbon", n
     ? (await db.select("reports", `user_id=eq.${userId}&kind=eq.weekly&period_end=gte.${period.start}&order=period_end.asc&limit=10`)).filter((r) => r.period_end >= period.start && r.period_end <= period.end)
     : [];
 
-  const entries = [], newSnapshots = [], problems = [];
-  let calls = 0;
+  const entries = [], newSnapshots = [], problems = [], pending = [];
   for (const company of companies) {
     const mine = news.filter((n) => n.company_id === company.id).sort((a, b) => ORDER[a.relevance] - ORDER[b.relevance] || b.published_at.localeCompare(a.published_at)).slice(0, 25);
     const price = company.price ? { w: company.price.w, m: company.price.m, ytd: company.price.ytd } : null;
     const entry = { company_id: company.id, name: company.name, status: "none", overview: "", changes: [], positives: [], negatives: [], watch: [], news_ids: mine.map((n) => n.id), price };
     entries.push(entry);
     if (!mine.length) continue; // sem notícias: fica "sem desenvolvimentos relevantes", sem chamar a IA
-
     entry.status = "events";
     const own = snapshots.filter((s) => s.company_id === company.id);
-    const latest = own[0], atStart = own.find((s) => s.created_at < from);
     const weeklies = weeklyReports.map((r) => ({ end: r.period_end, overview: r.content?.companies?.find((c) => c.company_id === company.id && c.status === "events")?.overview })).filter((w) => w.overview);
+    pending.push({ company, entry, news: mine, latest: own[0], atStart: own.find((s) => s.created_at < from), weeklies });
+  }
+
+  // Sem síntese fiável: o relatório mostra as notícias e di-lo, em vez de improvisar.
+  const fail = (p, why) => { p.entry.overview = "Não foi possível gerar a síntese desta empresa. As notícias do período estão listadas abaixo."; problems.push(`${p.company.ticker}: ${why}`); };
+  for (let g = 0; g < pending.length; g += GROUP) {
+    const group = pending.slice(g, g + GROUP);
+    let n = 0;
+    const blocks = group.map((p, i) => { p.key = `E${i + 1}`; p.range = [n + 1, n + p.news.length]; const block = companyPrompt({ kind, period, ...p, offset: n }); n += p.news.length; return block; });
     try {
-      if (calls++) await pause(5000);
-      const out = validCompany(await ask({ system: SYSTEM[kind], prompt: companyPrompt({ kind, company, period, news: mine, latest, atStart, weeklies }), schema: COMPANY_SCHEMA }), mine.length);
-      if (!out) throw new Error("resposta sem apoio nas notícias");
-      Object.assign(entry, { overview: out.overview, changes: out.changes, positives: out.positives, negatives: out.negatives, watch: out.watch });
-      newSnapshots.push({ user_id: userId, company_id: company.id, state: out.state, summary: out.state_summary || null, strengths: out.strengths, concerns: out.concerns, watch: out.watch, origin: kind });
-    } catch (e) {
-      // Sem síntese fiável: o relatório mostra as notícias e di-lo, em vez de improvisar.
-      entry.overview = "Não foi possível gerar a síntese desta empresa. As notícias do período estão listadas abaixo.";
-      problems.push(`${company.ticker}: ${e.message}`);
-    }
+      if (g) await pause(13000); // respeitar o limite por minuto
+      const out = await ask({ system: SYSTEM[kind] + GROUP_RULE, prompt: blocks.join("\n\n---\n\n"), schema: GROUP_SCHEMA });
+      const items = Array.isArray(out?.companies) ? out.companies : [];
+      for (const p of group) {
+        const v = validCompany(items.find((c) => String(c?.key ?? "").replace(/[[\]]/g, "") === p.key), p.range);
+        if (!v) { fail(p, "resposta sem apoio nas notícias"); continue; }
+        Object.assign(p.entry, { overview: v.overview, changes: v.changes, positives: v.positives, negatives: v.negatives, watch: v.watch });
+        newSnapshots.push({ user_id: userId, company_id: p.company.id, state: v.state, summary: v.state_summary || null, strengths: v.strengths, concerns: v.concerns, watch: v.watch, origin: kind });
+      }
+    } catch (e) { for (const p of group) fail(p, e.message); }
   }
 
   const active = entries.filter((e) => e.status === "events");
@@ -160,7 +177,7 @@ export async function runReport({ kind, userId, db, ask, tz = "Europe/Lisbon", n
   const written = active.filter((e) => e.changes.length || e.positives.length || e.negatives.length || !e.overview.startsWith("Não foi possível"));
   if (written.length) {
     try {
-      await pause(5000);
+      if (pending.length) await pause(13000);
       const prompt = `Período: ${period.start} a ${period.end}\nEmpresas no portefólio: ${companies.length}. Com novidades: ${active.length}.\n\n${written.map((e) => `## ${e.name}\n${e.overview}${e.negatives.length ? `\nNegativo: ${e.negatives.join("; ")}` : ""}${e.positives.length ? `\nPositivo: ${e.positives.join("; ")}` : ""}`).join("\n\n")}`;
       summary = validSummary(await ask({ system: SUMMARY_SYSTEM, prompt, schema: SUMMARY_SCHEMA }), companies.map((c) => c.name)) ?? summary;
     } catch (e) { problems.push(`Resumo: ${e.message}`); }

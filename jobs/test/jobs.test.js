@@ -229,3 +229,12 @@ test("Gemini: passa ao modelo seguinte quando um não existe, não tem quota ou 
   const none = makeGemini({ key: "k", model: "inexistente", fetchFn });
   await assert.rejects(none({ system: "", prompt: "", schema: {} }), /Gemini indisponível \(inexistente 404\)/);
 });
+
+test("Gemini: quota diária esgotada passa logo ao modelo seguinte e sinaliza indisponibilidade", async () => {
+  const calls = [];
+  const fetchFn = async (url) => { const m = url.match(/models\/([^:]+):/)[1]; calls.push(m); return json({ error: { message: "Quota exceeded for metric: generate_content_free_tier_requests, limit: 20, GenerateRequestsPerDayPerProjectPerModel-FreeTier" } }, 429); };
+  const ask = makeGemini({ key: "k", model: "a,b", fetchFn, wait: async () => { throw new Error("não devia esperar"); } });
+  const err = await ask({ system: "", prompt: "", schema: {} }).catch((e) => e);
+  assert.deepEqual(calls, ["a", "b"]);
+  assert.equal(err.code, "GEMINI_UNAVAILABLE");
+});

@@ -119,7 +119,9 @@ export async function runAnalysis({ userId, db, ask, secUa, fetchFn = fetch, now
   const snapshots = await db.select("snapshots", `user_id=eq.${userId}&order=created_at.desc&limit=3000`);
   const done = [], failed = [];
 
+  let deferred = 0;
   for (const [i, { company, requests }] of work.entries()) {
+    if (deferred) { deferred++; continue; }
     if (i) await pause(15000);
     let error = null;
     try {
@@ -135,14 +137,19 @@ export async function runAnalysis({ userId, db, ask, secUa, fetchFn = fetch, now
       await db.insert("analyses", [{ user_id: userId, company_id: company.id, content }]);
       await db.insert("snapshots", [{ user_id: userId, company_id: company.id, state: content.state, summary: content.conclusion.summary, strengths: content.conclusion.positives, concerns: content.conclusion.concerns, watch: content.conclusion.watch, origin: "analysis" }]);
       done.push(company.ticker);
-    } catch (e) { error = String(e.message ?? e).slice(0, 400); failed.push(`${company.ticker}: ${error}`); }
+    } catch (e) {
+      // Sem quota do Gemini de momento: não é uma falha da empresa. O pedido fica em espera para a próxima execução.
+      if (e.code === "GEMINI_UNAVAILABLE") { deferred = 1; continue; }
+      error = String(e.message ?? e).slice(0, 400); failed.push(`${company.ticker}: ${error}`);
+    }
     for (const id of requests) await db.update("requests", `id=eq.${id}`, { status: error ? "failed" : "done", message: error, finished_at: new Date().toISOString() });
     // Uma empresa nova sem documentos não deve ser tentada de hora a hora: fica registado um pedido falhado, visível na app.
     if (error && !requests.length) await db.insert("requests", [{ user_id: userId, company_id: company.id, kind: "analysis", status: "failed", message: error, finished_at: new Date().toISOString() }]);
   }
-  const left = all.length - work.length;
+  const left = all.length - work.length + deferred;
+  const waiting = deferred ? "Gemini sem quota de momento; as restantes ficam para a próxima execução" : "";
   return {
-    status: !failed.length ? "ok" : done.length ? "partial" : "failed",
-    message: [`${done.length} ${done.length === 1 ? "análise feita" : "análises feitas"}${left ? `, ${left} em fila` : ""}`, ...failed.slice(0, 2)].join(" · ").slice(0, 300),
+    status: !failed.length && !deferred ? "ok" : done.length || deferred ? "partial" : "failed",
+    message: [`${done.length} ${done.length === 1 ? "análise feita" : "análises feitas"}${left ? `, ${left} em fila` : ""}`, waiting, ...failed.slice(0, 2)].filter(Boolean).join(" · ").slice(0, 300),
   };
 }

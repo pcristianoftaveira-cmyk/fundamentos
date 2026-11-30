@@ -3,7 +3,8 @@ import { sleep } from "./util.js";
 
 // Modelos tentados por ordem, quando a variável GEMINI_MODEL não está definida. Os nomes e as quotas gratuitas
 // mudam com frequência: por isso há uma lista e não um só modelo. Para fixar outros: GEMINI_MODEL="modelo-a,modelo-b".
-export const DEFAULT_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-2.5-flash"];
+// Os dois primeiros tinham quota gratuita em novembro de 2026 (5 pedidos por minuto; o 3.8 Flash, 20 por dia).
+export const DEFAULT_MODELS = ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-2.5-flash"];
 
 const ATTEMPTS = 3; // por modelo, para erros passageiros (sobrecarga ou limite por minuto)
 
@@ -24,11 +25,11 @@ export function makeGemini({ key, model, fetchFn = fetch, wait = sleep }) {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => null);
-      const msg = String(data?.error?.message ?? "").slice(0, 160);
-      // Modelo inexistente ou sem quota gratuita: não vale a pena insistir.
-      if (res.status === 404 || (res.status === 429 && /limit:\s*0\b/.test(msg))) return { skip: `${name} ${res.status}` };
+      const msg = String(data?.error?.message ?? "").slice(0, 400);
+      // Modelo inexistente, sem quota gratuita ou com a quota do dia esgotada: não vale a pena insistir.
+      if (res.status === 404 || (res.status === 429 && /limit:\s*0\b|per\s*day|perday/i.test(msg))) return { skip: `${name} ${res.status}` };
       if (res.status === 429 || res.status >= 500) { last = `${name} ${res.status}`; continue; }
-      if (!res.ok) throw new Error(`Gemini ${res.status}: ${msg}`);
+      if (!res.ok) throw new Error(`Gemini ${res.status}: ${msg.slice(0, 160)}`);
       const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
       try { return { ok: true, data: JSON.parse(text) }; } catch { last = `${name}: resposta que não é JSON`; }
     }
@@ -49,6 +50,7 @@ export function makeGemini({ key, model, fetchFn = fetch, wait = sleep }) {
       if (r.ok) { preferred = models.indexOf(name); return r.data; }
       tried.push(r.skip);
     }
-    throw new Error(`Gemini indisponível (${tried.join(", ")})`);
+    // Código próprio: quem chama distingue "sem quota de momento" (tentar mais tarde) de um erro verdadeiro.
+    throw Object.assign(new Error(`Gemini indisponível (${tried.join(", ")})`), { code: "GEMINI_UNAVAILABLE" });
   };
 }

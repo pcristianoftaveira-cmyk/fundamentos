@@ -11,6 +11,14 @@ const company = (id, name, ticker, extra = {}) => ({ id, user_id: U, name, ticke
 const newsRow = (id, company_id, published_at, relevance = "high", extra = {}) => ({ id, user_id: U, company_id, title: `Título ${id}`, url: `https://n/${id}`, source: "Reuters", published_at, relevance, kind: "fact", summary: `Resumo ${id}.`, event_key: id, ...extra });
 const goodCompany = { overview: "A empresa anunciou uma aquisição.", positives: ["Mais escala"], negatives: [], watch: ["Aprovação regulatória"], changes: ["Passa a ter presença na Ásia"], state: "growing", state_summary: "Negócio em expansão.", strengths: ["Escala"], concerns: ["Integração"], used: [1] };
 
+/** Resposta da IA para um pedido com várias empresas: uma síntese por bloco, apoiada na primeira notícia de cada bloco. */
+const groupReply = (prompt, override = {}) => ({
+  companies: prompt.split("\n\n---\n\n").map((block) => {
+    const key = block.match(/^# \[(E\d+)\]/)[1], first = +block.match(/\n\[(\d+)\] \(/)[1];
+    return { key, ...goodCompany, used: [first], ...(override[key] ?? {}) };
+  }),
+});
+
 /** Supabase simulado em memória: o suficiente para select com eq, insert e upsert. */
 function fakeDb(tables) {
   const fetchFn = async (url, opts = {}) => {
@@ -97,13 +105,14 @@ test("relatório semanal de ponta a ponta", async () => {
   const ask = async ({ prompt, schema }) => {
     prompts.push(prompt);
     if (schema.properties.highlights) return { text: "Semana marcada pela aquisição da Acme.", highlights: [{ name: "Acme", text: "Aquisição" }], trends: [], attention: ["Acme", "Fantasma"] };
-    if (prompt.startsWith("# Gama")) throw new Error("Gemini 503");
+    // A Gama (E2) devolve uma síntese apoiada numa notícia da Acme: tem de ser rejeitada.
+    return groupReply(prompt, { E2: { used: [1] } });
     return goodCompany;
   };
   const res = await runReport({ kind: "weekly", userId: U, db, ask, now, pause: async () => {} });
 
-  assert.equal(prompts.length, 3, "Acme, Gama e o resumo. A Beta, sem notícias na semana, não passa pela IA");
-  assert.match(prompts[0], /\[1\] .*Título n2[\s\S]*\[2\] .*Título n1/, "relevância elevada primeiro");
+  assert.equal(prompts.length, 2, "Acme e Gama no mesmo pedido, e o resumo. A Beta, sem notícias na semana, não passa pela IA");
+  assert.match(prompts[0], /^# \[E1\] Acme[\s\S]*\[1\] .*Título n2[\s\S]*\[2\] .*Título n1[\s\S]*---\n\n# \[E2\] Gama[\s\S]*\[3\] .*Título n3/, "relevância elevada primeiro; numeração contínua entre empresas");
   assert.ok(!prompts.some((p) => p.includes("antiga")), "notícias fora do período não entram");
   const report = tables.reports[0];
   assert.deepEqual([report.kind, report.period_start, report.period_end, report.user_id], ["weekly", "2026-11-14", "2026-11-21", U]);
@@ -114,19 +123,19 @@ test("relatório semanal de ponta a ponta", async () => {
   assert.match(gama.overview, /Não foi possível gerar a síntese/);
   assert.deepEqual(gama.news_ids, ["n3"], "mesmo sem síntese, as notícias ficam no relatório");
   assert.deepEqual(report.content.summary.attention, ["Acme"]);
-  assert.match(prompts[2], /## Acme/);
-  assert.ok(!prompts[2].includes("## Gama"), "o resumo só usa sínteses que foram mesmo escritas");
+  assert.match(prompts[1], /## Acme/);
+  assert.ok(!prompts[1].includes("## Gama"), "o resumo só usa sínteses que foram mesmo escritas");
   const snap = tables.snapshots.find((s) => s.origin === "weekly");
   assert.deepEqual([snap.company_id, snap.state, snap.summary, snap.user_id], ["c1", "growing", "Negócio em expansão.", U]);
   assert.equal(tables.snapshots.length, 2, "só as empresas com síntese ganham retrato novo");
   assert.equal(tables.settings[0].last_weekly, "2026-11-21");
   assert.equal(res.status, "partial");
-  assert.match(res.message, /2 de 3 empresas com novidades · GAMA: Gemini 503/);
+  assert.match(res.message, /2 de 3 empresas com novidades · GAMA: resposta sem apoio nas notícias/);
 
   const again = await runReport({ kind: "weekly", userId: U, db, ask, now, pause: async () => {} });
   assert.match(again.message, /já existia/);
   assert.equal(tables.reports.length, 1);
-  assert.equal(prompts.length, 3);
+  assert.equal(prompts.length, 2);
 });
 
 test("semana sem notícias: relatório curto, sem nenhuma chamada à IA", async () => {
@@ -155,9 +164,10 @@ test("relatório mensal: compara com o início do mês e usa as sínteses semana
   };
   const { db } = fakeDb(tables);
   let first;
-  const ask = async ({ prompt, schema }) => { first ??= prompt; return schema.properties.highlights ? { text: "Mês positivo.", highlights: [], trends: [], attention: [] } : goodCompany; };
+  const ask = async ({ prompt, schema }) => { first ??= prompt; return schema.properties.highlights ? { text: "Mês positivo.", highlights: [], trends: [], attention: [] } : groupReply(prompt); };
   const res = await runReport({ kind: "monthly", userId: U, db, ask, now: Date.parse("2026-12-01T09:07:00Z"), pause: async () => {} });
   assert.equal(res.status, "ok");
+  assert.match(first, /^# \[E1\] Acme/);
   assert.match(first, /Período: 2026-11-01 a 2026-11-30/);
   assert.match(first, /Retrato no início do mês: estado: estável\. Retrato de outubro\./);
   assert.match(first, /Retrato mais recente \(2026-11-21\): estado: a crescer\. Retrato de novembro\./);
@@ -186,4 +196,23 @@ test("agendador: no dia do relatório recolhe notícias primeiro e depois gera o
   for (const j of tables.job_runs.slice(2)) j.started_at = "2026-11-21T09:08:00Z";
   await main({ env, argv: [], now: new Date("2026-11-21T10:07:00Z"), fetchFn });
   assert.equal(tables.job_runs.length, 4, "uma hora depois não repete nada");
+});
+
+test("relatório com muitas empresas: 4 por pedido, e um pedido falhado não apaga as notícias", async () => {
+  const cs = [...Array(9)].map((_, i) => company(`c${i}`, `Empresa ${i}`, `E${i}`));
+  const tables = { companies: cs, news: cs.map((c, i) => newsRow(`n${i}`, c.id, "2026-11-18T10:00:00Z")), snapshots: [], reports: [], settings: [] };
+  const { db } = fakeDb(tables);
+  const sizes = [];
+  const ask = async ({ prompt, schema }) => {
+    if (schema.properties.highlights) return { text: "Resumo.", highlights: [], trends: [], attention: [] };
+    sizes.push(prompt.split("\n\n---\n\n").length);
+    if (sizes.length === 2) throw Object.assign(new Error("Gemini indisponível (gemini-3.8-flash 429)"), { code: "GEMINI_UNAVAILABLE" });
+    return groupReply(prompt);
+  };
+  const res = await runReport({ kind: "weekly", userId: U, db, ask, now: Date.parse("2026-11-21T09:07:00Z"), pause: async () => {} });
+  assert.deepEqual(sizes, [4, 4, 1], "9 empresas = 3 pedidos em vez de 9");
+  const out = tables.reports[0].content.companies;
+  assert.equal(out.filter((c) => c.overview === goodCompany.overview).length, 5);
+  assert.ok(out.slice(4, 8).every((c) => c.overview.startsWith("Não foi possível") && c.news_ids.length === 1));
+  assert.equal(res.status, "partial");
 });

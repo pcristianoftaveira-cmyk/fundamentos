@@ -9,7 +9,7 @@ import { cleanName, dayIso, daysBetween, slug, sleep } from "./lib/util.js";
 const WINDOW_DAYS = 7;          // só notícias da última semana
 const MAX_CANDIDATES = 12;      // por empresa, enviados ao filtro
 const MAX_STORED = 6;           // por empresa, guardados em cada execução
-const BATCH = 5;                // empresas por chamada à IA
+const BATCH = 10;               // empresas por chamada à IA (o nível gratuito tem poucos pedidos por dia)
 const REPUBLISH_DAYS = 21;      // acontecimento mais antigo do que isto face à publicação = republicação
 const US_EXCHANGES = new Set(["NASDAQ", "NYSE"]);
 const PERIODIC = /\((10-K|10-Q|20-F)\)/;
