@@ -68,18 +68,19 @@ O repositório é público, mas não contém dados teus: as empresas e os relat�
 ### 2. Supabase
 1. Cria conta e um projeto em https://supabase.com (região europeia).
 2. **SQL Editor** → cola o conteúdo de `supabase/schema.sql` → *Run*.
-3. **Authentication → Email Templates → Magic Link**: troca o corpo por algo como `O teu código é {{ .Token }}`, para o email trazer o código de 6 dígitos.
-4. **Authentication → URL Configuration → Site URL**: o endereço da app (passo 1.4).
-5. **Project Settings → API**: copia o *Project URL* e a chave *anon public* para `docs/config.js` e envia a alteração para o GitHub.
-6. Abre a app, entra com o teu email e o código.
-7. Depois de entrares uma vez: **Authentication → Sign In / Providers → "Allow new users to sign up"** → desliga. A partir daí só tu consegues entrar.
+3. **Criar o teu utilizador:** *Authentication → Users → Add user → Create new user*. Escreve o teu email e uma palavra-passe forte, marca **Auto Confirm User** e carrega em *Create user*. A app entra com este email e esta palavra-passe; não há registo pela app nem emails enviados.
+4. **Fechar o registo:** *Authentication → Sign In / Providers* (ou *Settings*) → desliga **Allow new users to sign up** e guarda. Assim ninguém mais consegue criar conta.
+5. **Project Settings → API** (ou *Data API* / *API Keys*): copia o *Project URL* e a chave *anon public* para `docs/config.js` e envia a alteração para o GitHub.
+6. Abre a app e entra com o email e a palavra-passe do passo 3.
+
+Se te esqueceres da palavra-passe: *Authentication → Users*, clica no teu utilizador e define uma nova.
 
 A chave *anon* pode ser pública: só permite o que as regras de segurança deixam, e essas só mostram a cada pessoa os seus próprios dados. **Nunca** ponhas a chave *service_role* no `config.js` nem em nenhum ficheiro do repositório.
 
 ### 3. Instalar no iPhone
 1. Abre o endereço da app no **Safari**.
 2. Botão **Partilhar** → **Adicionar ao ecrã principal**.
-3. Abre a app pelo ícone novo e entra com o email e o código.
+3. Abre a app pelo ícone novo e entra com o email e a palavra-passe.
 
 As notificações só podem ser ativadas depois deste passo e de as fases 2 a 5 estarem feitas (Definições → Notificações).
 
@@ -158,4 +159,4 @@ Em modo de demonstração, num browser automático (telemóvel e computador, tem
 
 Tarefas automáticas (`npm test`, 37 testes com todos os serviços simulados): horários e fusos, leitura do feed de notícias e dos documentos da SEC, cálculo das variações, fonte de reserva das cotações, repetição quando o Gemini atinge o limite, validação das respostas da IA, o percurso completo de recolher, filtrar e gravar sem duplicar, e os relatórios: períodos, dia e hora certos, empresas sem notícias sem chamada à IA, rejeição de sínteses sem apoio, falha de uma empresa sem travar as outras, comparação mensal e não repetição; e a análise: extração das secções dos relatórios da SEC, PDF em anexo, rejeição de factos sem fonte, empresas sem documentos não tentadas repetidamente, e novo pedido automático quando sai um relatório na SEC; e os avisos: agrupamento, subscrições mortas removidas, email só quando o push falha, nada marcado como avisado se não chegou a lado nenhum, e as chaves da página `chaves.html` aceites pela biblioteca de envio (com cifragem real de uma mensagem).
 
-**Não testado:** as chamadas reais ao Google News, à SEC, à Wikipédia, ao Yahoo Finance, ao Gemini e ao Resend, a função `dispatch` e a entrega de notificações num iPhone verdadeiro (este ambiente não lhes chega), por isso a primeira execução pode pedir ajustes. Também a ligação real ao Supabase (login por código, leitura e escrita com as regras de segurança) e a instalação num iPhone verdadeiro. O SQL não foi executado numa base de dados; se der erro ao correr, o erro indica a linha.
+**Não testado:** as chamadas reais ao Google News, à SEC, à Wikipédia, ao Yahoo Finance, ao Gemini e ao Resend, a função `dispatch` e a entrega de notificações num iPhone verdadeiro (este ambiente não lhes chega), por isso a primeira execução pode pedir ajustes. Também a ligação real ao Supabase (login, leitura e escrita com as regras de segurança) e a instalação num iPhone verdadeiro. O SQL não foi executado numa base de dados; se der erro ao correr, o erro indica a linha.

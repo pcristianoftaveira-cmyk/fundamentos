@@ -28,8 +28,9 @@ export const store = {
     return data.session?.user ?? null;
   },
   onAuth(cb) { if (!demo) sb.auth.onAuthStateChange((event) => { if (event === "SIGNED_IN" || event === "SIGNED_OUT") cb(); }); },
-  async sendCode(email) { fail((await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } })).error); },
-  async verifyCode(email, token) { fail((await sb.auth.verifyOtp({ email, token, type: "email" })).error); },
+  // Entrada com email e palavra-passe. O utilizador é criado à mão no painel do Supabase (ver README):
+  // não há registo pela app nem envio de emails, e a sessão fica dentro da app do ecrã principal.
+  async signIn(email, password) { fail((await sb.auth.signInWithPassword({ email, password })).error); },
   async signOut() { if (!demo) await sb.auth.signOut(); },
 
   // ── tabelas ──

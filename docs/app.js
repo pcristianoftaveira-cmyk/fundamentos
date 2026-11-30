@@ -36,7 +36,7 @@ const TASKS = { news: "Recolha de notícias", prices: "Cotações", weekly: "Rel
 const STALE_ANALYSIS_DAYS = 120;
 
 // ───────── estado ─────────
-const S = { user: null, loaded: false, error: null, companies: [], snapshots: [], analyses: [], news: [], reports: [], requests: [], jobs: [], settings: null, reportKind: "weekly", sure: null, login: { step: "email", email: "", error: "" } };
+const S = { user: null, loaded: false, error: null, companies: [], snapshots: [], analyses: [], news: [], reports: [], requests: [], jobs: [], settings: null, reportKind: "weekly", sure: null, login: { email: "", error: "" } };
 
 async function load() {
   S.error = null;
@@ -216,9 +216,9 @@ V.definicoes = () => {
 
 V.login = () => `<div class="stack" style="padding-top:12vh;gap:18px"><div><span class="eyebrow">Fundamentos</span><h1>Entrar</h1></div>
   <form class="card" data-form="login">
-    ${S.login.step === "email"
-      ? `<div class="field"><label for="lEmail">Email</label><input id="lEmail" name="email" type="email" required autocomplete="email" value="${esc(S.login.email)}"></div><button class="btn" type="submit">Enviar código</button>`
-      : `<p class="muted">Enviámos um código de 6 dígitos para ${esc(S.login.email)}.</p><div class="field"><label for="lCode">Código</label><input id="lCode" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></div><button class="btn" type="submit">Entrar</button><button class="btn quiet" type="button" data-act="login-back">Usar outro email</button>`}
+    <div class="field"><label for="lEmail">Email</label><input id="lEmail" name="email" type="email" required autocomplete="username" value="${esc(S.login.email)}"></div>
+    <div class="field"><label for="lPass">Palavra-passe</label><input id="lPass" name="password" type="password" required autocomplete="current-password"></div>
+    <button class="btn" type="submit">Entrar</button>
     ${S.login.error ? `<p class="small" style="color:var(--bad)" role="alert">${esc(S.login.error)}</p>` : ""}
   </form></div>`;
 
@@ -278,7 +278,6 @@ document.addEventListener("click", (e) => {
     else if (a === "clear-demo") { store.clearDemo(); await load(); toast("Exemplos removidos."); }
     else if (a === "push") { await enablePush(); return; }
     else if (a === "logout") { await store.signOut(); S.user = null; S.loaded = false; }
-    else if (a === "login-back") S.login = { step: "email", email: "", error: "" };
     render();
   });
 });
@@ -290,10 +289,9 @@ document.addEventListener("submit", (e) => {
   const f = Object.fromEntries(new FormData(form));
   act(async () => {
     if (form.dataset.form === "login") {
-      try {
-        if (S.login.step === "email") { await store.sendCode(f.email.trim()); S.login = { step: "code", email: f.email.trim(), error: "" }; }
-        else { await store.verifyCode(S.login.email, f.code.trim()); await start(); return; }
-      } catch (err) { S.login.error = S.login.step === "email" ? "Não foi possível enviar o código." : "Código errado ou expirado."; }
+      S.login.email = f.email.trim();
+      try { await store.signIn(S.login.email, f.password); S.login.error = ""; await start(); return; }
+      catch { S.login.error = "Email ou palavra-passe errados."; }
       render(); return;
     }
     // empresa: validar duplicados (mesmo ticker na mesma bolsa) antes de gravar
