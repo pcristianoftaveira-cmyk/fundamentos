@@ -19,14 +19,17 @@ const KINDS = ["fact", "analyst", "speculation"];
 const norm = (t) => slug(t).slice(0, 50);
 
 /** Junta notícias e documentos oficiais de uma empresa, sem repetidos e sem o que já está guardado. */
-export async function collectCandidates(company, { known, now, secUa, fetchFn }) {
+export async function collectCandidates(company, { known, now, secUa, fetchFn, wait = sleep }) {
   const since = dayIso(now - WINDOW_DAYS * 864e5);
   const found = [], errors = [];
   let filings = [];
   const attempt = async (label, fn) => { try { found.push(...(await fn())); } catch (e) { errors.push(`${label}: ${e.message}`); } };
 
   if (company.cik && secUa) await attempt("SEC", async () => (filings = await edgarFilings(company.cik, since, secUa, fetchFn)));
-  for (const edition of editionsFor(company.country)) await attempt("Google News", () => googleNews(cleanName(company.name), edition, fetchFn));
+  for (const [i, edition] of editionsFor(company.country).entries()) {
+    if (i) await wait(1500); // espaço entre pedidos ao Google News
+    await attempt("Google News", () => googleNews(cleanName(company.name), edition, fetchFn, wait));
+  }
 
   const seen = new Set();
   const fresh = found.filter((c) => {
@@ -141,7 +144,7 @@ export async function runNews({ userId, db, ask, secUa, fetchFn = fetch, now = D
     const mine = recent.filter((n) => n.company_id === company.id);
     knownEvents.set(company.id, new Set(mine.map((n) => n.event_key)));
     const known = { urls: new Set(mine.map((n) => n.url)), titles: new Set(mine.map((n) => norm(n.title))) };
-    const { candidates, errors, filings } = await collectCandidates(company, { known, now, secUa, fetchFn });
+    const { candidates, errors, filings } = await collectCandidates(company, { known, now, secUa, fetchFn, wait: pause });
     // Relatório trimestral ou anual novo na SEC: pedir uma análise atualizada, uma vez por relatório.
     // Só para empresas que já têm análise (as novas são analisadas automaticamente na primeira vez).
     const report = filings.filter((f) => PERIODIC.test(f.title)).sort((a, b) => b.published_at.localeCompare(a.published_at))[0];
@@ -155,7 +158,7 @@ export async function runNews({ userId, db, ask, secUa, fetchFn = fetch, now = D
     }
     problems.push(...errors.map((e) => `${company.ticker} ${e}`));
     if (candidates.length) work.push({ company, candidates, events: [...knownEvents.get(company.id)].slice(0, 30) });
-    await pause(400); // não martelar as fontes
+    await pause(1500); // não martelar as fontes
   }
 
   let saved = 0, high = 0, failedBatches = 0;

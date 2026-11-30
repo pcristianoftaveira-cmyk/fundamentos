@@ -28,9 +28,11 @@ export function parseRss(xml) {
   }).filter((x) => x.title && /^https?:\/\//.test(x.url));
 }
 
-export async function googleNews(query, [hl, gl, ceid], fetchFn = fetch) {
+export async function googleNews(query, [hl, gl, ceid], fetchFn = fetch, wait = (ms) => new Promise((r) => setTimeout(r, ms))) {
   const url = `https://news.google.com/rss/search?q=${encodeURIComponent(`"${query}" when:7d`)}&hl=${hl}&gl=${gl}&ceid=${encodeURIComponent(ceid)}`;
-  const res = await fetchFn(url, { headers: { "User-Agent": BROWSER_UA } });
+  let res = await fetchFn(url, { headers: { "User-Agent": BROWSER_UA } });
+  // 429 = demasiados pedidos seguidos: esperar um pouco costuma resolver.
+  if (res.status === 429 || res.status >= 500) { await wait(8000); res = await fetchFn(url, { headers: { "User-Agent": BROWSER_UA } }); }
   if (!res.ok) throw new Error(`Google News ${res.status}`);
   return parseRss(await res.text());
 }

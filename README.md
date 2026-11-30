@@ -101,7 +101,7 @@ As notificações só podem ser ativadas depois deste passo e de as fases 2 a 5 
 5. A partir daí corre sozinho: cotações às 7h, notícias às 8h e às 18h (hora de Lisboa), relatório semanal no dia e hora das Definições, relatório mensal no dia 1.
 6. Para veres já um relatório sem esperar: **Run workflow** → `weekly`. Para as análises: `analysis`.
 
-**Se o modelo do Gemini deixar de existir** (os nomes mudam): em *Settings → Secrets and variables → Actions → Variables* cria `GEMINI_MODEL` com o nome de um modelo gratuito atual. Por omissão usa `gemini-flash-latest`.
+**Modelo do Gemini:** por omissão, a app tenta vários modelos atuais por ordem (lista `DEFAULT_MODELS` em `jobs/lib/gemini.js`) e fica com o primeiro que responder. Salta logo os que não existem ou não têm quota gratuita na tua conta, e espera um pouco quando um está sobrecarregado. Para escolher tu os modelos: em *Settings → Secrets and variables → Actions → Variables* cria `GEMINI_MODEL`, por exemplo `gemini-3.6-flash,gemini-3.5-flash-lite`. Os modelos com quota gratuita na tua conta aparecem em https://aistudio.google.com/rate-limit.
 
 **Se uma tarefa falhar por completo**, o GitHub envia-te um email e a app mostra "Falhou" no estado de funcionamento.
 

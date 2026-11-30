@@ -206,3 +206,26 @@ test("agendador: corre só o que está na hora e regista cada execução", async
   assert.equal(await main({ env, argv: ["--task=prices"], now: new Date("2026-11-17T03:00:00Z"), fetchFn: w2.fetchFn }), 1, "falha total devolve erro");
   assert.equal(w2.tables.job_runs[0].status, "failed");
 });
+
+test("Gemini: passa ao modelo seguinte quando um não existe, não tem quota ou está sobrecarregado, e fixa-se no que respondeu", async () => {
+  const calls = [];
+  const ok = json({ candidates: [{ content: { parts: [{ text: '{"ok":1}' }] } }] });
+  const fetchFn = async (url) => {
+    const model = url.match(/models\/([^:]+):/)[1];
+    calls.push(model);
+    if (model === "inexistente") return json({ error: { message: "not found" } }, 404);
+    if (model === "sem-quota") return json({ error: { message: "Quota exceeded ... limit: 0, model: sem-quota" } }, 429);
+    if (model === "sobrecarregado") return json({ error: { message: "The model is overloaded" } }, 503);
+    return ok.clone();
+  };
+  const waits = [];
+  const ask = makeGemini({ key: "k", model: "inexistente, sem-quota, sobrecarregado, bom", fetchFn, wait: async (ms) => { waits.push(ms); } });
+  assert.deepEqual(await ask({ system: "", prompt: "", schema: {} }), { ok: 1 });
+  assert.deepEqual(calls, ["inexistente", "sem-quota", "sobrecarregado", "sobrecarregado", "sobrecarregado", "bom"]);
+  assert.deepEqual(waits, [20000, 40000], "só espera nos erros passageiros");
+  calls.length = 0;
+  await ask({ system: "", prompt: "", schema: {} });
+  assert.deepEqual(calls, ["bom"], "a chamada seguinte começa pelo modelo que funcionou");
+  const none = makeGemini({ key: "k", model: "inexistente", fetchFn });
+  await assert.rejects(none({ system: "", prompt: "", schema: {} }), /Gemini indisponível \(inexistente 404\)/);
+});
