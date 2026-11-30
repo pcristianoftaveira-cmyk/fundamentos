@@ -5,7 +5,7 @@
 //
 // Enquanto supabaseUrl estiver vazio, a app corre em modo de demonstração (dados só neste browser).
 export const CONFIG = {
-  supabaseUrl: "",
-  supabaseAnonKey: "",
+  supabaseUrl: "https://tzalhyrjsmuwrtpxknvm.supabase.co",
+  supabaseAnonKey: "sb_publishable_WzMyMEN5pICAa1djMVrt2w_4xbC7CHf",
   vapidPublicKey: "",
 };
