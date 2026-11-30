@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Gerar chaves de notificação</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #f5f6f8; --fg: #14161a; --muted: #646b79; --card: #fff; --line: #e1e4ea; --accent: #9a7216; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0d0f13; --fg: #eef0f4; --muted: #9aa2b1; --card: #171a20; --line: #272c36; --accent: #d4ac4e; } }
+    body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 -apple-system, system-ui, sans-serif; padding: 24px max(16px, env(safe-area-inset-left)); }
+    main { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    h1 { margin: 0; font-size: 1.6rem; } p { margin: 0; color: var(--muted); }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+    label { font-weight: 650; font-size: .9rem; }
+    textarea { font: 13px ui-monospace, monospace; width: 100%; box-sizing: border-box; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); resize: none; }
+    button { font: 650 1rem system-ui; padding: 12px 18px; border-radius: 999px; border: 0; background: var(--accent); color: #17120a; cursor: pointer; align-self: flex-start; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Gerar chaves de notificação</h1>
+  <p>As chaves são criadas neste browser e nada é enviado para lado nenhum. Gera uma vez e guarda: se as mudares, os dispositivos já ativos deixam de receber avisos e têm de voltar a ativar.</p>
+  <button id="go" type="button">Gerar chaves</button>
+  <div class="card" id="out" hidden>
+    <label for="pub">Chave pública: vai para <code>docs/config.js</code> (vapidPublicKey) e para o segredo VAPID_PUBLIC_KEY</label>
+    <textarea id="pub" rows="3" readonly></textarea>
+    <label for="priv">Chave privada: só para o segredo VAPID_PRIVATE_KEY do GitHub. Nunca a coloques em nenhum ficheiro.</label>
+    <textarea id="priv" rows="2" readonly></textarea>
+  </div>
+</main>
+<script>
+  const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const fromB64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+  document.getElementById("go").addEventListener("click", async () => {
+    const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+    const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+    // Chave pública no formato que os browsers esperam: 0x04 seguido de x e y (65 bytes).
+    document.getElementById("pub").value = b64url(new Uint8Array([4, ...fromB64url(jwk.x), ...fromB64url(jwk.y)]));
+    document.getElementById("priv").value = jwk.d;
+    document.getElementById("out").hidden = false;
+  });
+</script>
+</body>
+</html>
